@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-25",
+  "updatedAt": "2026-11-30",
   "source": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
   "providers": [
     {
@@ -2851,7 +2851,7 @@
         "output": 4,
         "cachedInput": 0.4
       },
-      "deprecatedOn": null,
+      "deprecatedOn": "2026-05-15",
       "contextWindow": 256000,
       "maxOutput": 256000,
       "vision": true,
