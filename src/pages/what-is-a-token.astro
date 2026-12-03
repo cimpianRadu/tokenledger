@@ -14,6 +14,7 @@ import {
   updatedAt,
 } from '../lib/models';
 import { driftFor, REFERENCE_TEXT } from '../lib/tokenizer';
+import { SAMPLES } from '../lib/samples';
 
 /**
  * Every figure on this page is either a list price from `models.json` or the
@@ -51,21 +52,6 @@ const splitPieces = splitWords.slice(0, 3).map((word) => ({
  * reader can see exactly what was counted — a ratio measured on hidden input is
  * a claim, not a measurement. Frozen for the same reason as REFERENCE_TEXT.
  */
-const SAMPLES = [
-  { kind: 'English prose', text: REFERENCE_TEXT },
-  {
-    kind: 'Romanian prose',
-    text: 'Un token este unitatea în care te facturează un model de limbaj. Nu este un cuvânt și nici un caracter.',
-  },
-  {
-    kind: 'JavaScript',
-    text: 'function costOf(tokens, ratePerMillion) {\n  return (tokens * ratePerMillion) / 1_000_000;\n}',
-  },
-  {
-    kind: 'JSON',
-    text: '{"role":"user","content":"Count the tokens in this request.","max_tokens":256}',
-  },
-];
 const density = SAMPLES.map((s) => {
   const t = encode(s.text).length;
   return { ...s, tokens: t, chars: s.text.length, cpt: s.text.length / t };
@@ -383,6 +369,7 @@ const jsonLd = {
     </dl>
 
     <p class="after-table">
+      <a href="/tokens-to-words">Convert tokens to words →</a><br />
       <a href="/token-counter/">Token counter for each provider →</a>
     </p>
   </section>

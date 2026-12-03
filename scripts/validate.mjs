@@ -246,6 +246,7 @@ const KEYWORD_TARGETS = [
   ['token-counter/anthropic/index.html', 'claude token counter'],
   ['token-counter/gemini/index.html', 'gemini token counter'],
   ['what-is-a-token/index.html', 'what is a token in ai'],
+  ['tokens-to-words/index.html', 'tokens to words'],
 ];
 
 /**

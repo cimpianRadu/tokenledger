@@ -1,0 +1,369 @@
+---
+import { encode } from 'gpt-tokenizer/encoding/o200k_base';
+import Base from '../layouts/Base.astro';
+import TokenWords from '../components/TokenWords.tsx';
+import {
+  orderedProviders,
+  seoTitle,
+  seoDescription,
+} from '../lib/models';
+import { driftFor } from '../lib/tokenizer';
+import { SAMPLES, DIACRITICS_TEXT, stripDiacritics, countWords, round3 } from '../lib/samples';
+
+/**
+ * Every ratio here is OpenAI's published encoder run on a sample that is
+ * printed on the page. A conversion made from a bare number is badged
+ * `estimated` even for OpenAI: there is no text to count.
+ */
+const fmt = (n: number) => n.toLocaleString('en-US');
+
+const kinds = SAMPLES.map((s) => {
+  const tokens = encode(s.text).length;
+  const words = countWords(s.text);
+  return { ...s, tokens, words, ratio: tokens / words };
+});
+const prose = kinds[0];
+
+const families = orderedProviders.map((p) => ({
+  key: p.key,
+  slug: p.slug,
+  brand: p.brand,
+  counting: p.counting,
+  drift: driftFor(p.key),
+  ratio: prose.ratio * driftFor(p.key),
+}));
+const densest = families.reduce((hi, f) => (f.drift > hi.drift ? f : hi), families[0]);
+
+const WORD_STEPS = [100, 250, 500, 1000, 2000, 5000, 10000, 100000];
+const TOKEN_STEPS = [100, 500, 1000, 4000, 8000, 32000, 128000, 1000000];
+
+const diacritics = [
+  { kind: 'With diacritics', text: DIACRITICS_TEXT },
+  { kind: 'Without', text: stripDiacritics(DIACRITICS_TEXT) },
+].map((d) => ({ ...d, words: countWords(d.text), tokens: encode(d.text).length }));
+const extra = Math.round((diacritics[0].tokens / diacritics[1].tokens - 1) * 100);
+
+const tokens1000 = fmt(round3(1000 * prose.ratio));
+const words1000 = fmt(round3(1000 / prose.ratio));
+const dense1000 = fmt(round3(1000 * densest.ratio));
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: [
+    {
+      '@type': 'Question',
+      name: 'How many tokens is 1000 words?',
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: `About ${tokens1000} tokens of English prose on OpenAI's tokenizer, and about ${dense1000} on ${densest.brand}. Both are estimates from a ${prose.words}-word sample that counted ${prose.tokens} tokens.`,
+      },
+    },
+    {
+      '@type': 'Question',
+      name: 'How many words is 1000 tokens?',
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: `About ${words1000} words of English prose on OpenAI's tokenizer, as an estimate. Code, JSON and other languages can fit fewer words in the same tokens.`,
+      },
+    },
+  ],
+};
+---
+
+<Base
+  title={seoTitle('Tokens to words converter', 'and words to tokens')}
+  description={seoDescription(`1,000 tokens is about ${words1000} words of English. Convert tokens to words or words to tokens for ${orderedProviders.length} providers, or paste text and count it.`)}
+  jsonLd={jsonLd}
+  breadcrumbs={[['Tokens to words', '/tokens-to-words']]}
+>
+  <section class="wrap page">
+    <span class="eyebrow">Converter · {orderedProviders.length} providers · runs in your browser</span>
+    <h1>Tokens to words</h1>
+    <p class="lede">
+      1,000 tokens is about {words1000} words of English prose, and 1,000 words
+      is about {tokens1000} tokens <span class="badge badge--estimated">estimated</span>.
+      That is on OpenAI's tokenizer. Other models and other kinds of text give
+      different numbers.
+    </p>
+
+    <TokenWords
+      client:load
+      families={families.map(({ key, brand, drift, counting }) => ({ key, brand, drift, counting }))}
+      kinds={kinds.map(({ kind, ratio }) => ({ kind, ratio }))}
+    />
+
+    <h2 class="sub">How many tokens is 1000 words?</h2>
+    <p>
+      Common lengths, for English prose. OpenAI publishes its tokenizer. The
+      second column is {densest.brand}, the family with the highest ratio here
+      (×{densest.drift.toFixed(2)}).
+    </p>
+    <div class="tables">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Words</th>
+              <th scope="col" class="num">OpenAI tokens <span class="badge badge--estimated">estimated</span></th>
+              <th scope="col" class="num">{densest.brand} tokens <span class="badge badge--estimated">estimated</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {WORD_STEPS.map((w) => (
+              <tr>
+                <td class="mono">{fmt(w)}</td>
+                <td class="num">≈ {fmt(round3(w * prose.ratio))}</td>
+                <td class="num">≈ {fmt(round3(w * densest.ratio))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Tokens</th>
+              <th scope="col" class="num">OpenAI words <span class="badge badge--estimated">estimated</span></th>
+              <th scope="col" class="num">{densest.brand} words <span class="badge badge--estimated">estimated</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {TOKEN_STEPS.map((t) => (
+              <tr>
+                <td class="mono">{fmt(t)}</td>
+                <td class="num">≈ {fmt(round3(t / prose.ratio))}</td>
+                <td class="num">≈ {fmt(round3(t / densest.ratio))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <p class="note">
+      <span class="badge badge--estimated">estimated</span> Every figure in both
+      tables, including OpenAI's, is a ratio applied to a length. Rounded to
+      three digits.
+    </p>
+
+    <h2 class="sub">By model family</h2>
+    <p>
+      Only OpenAI's tokenizer runs here. Every other family is OpenAI's count
+      multiplied by the ratio shown. The <a href="/methodology">methodology</a>
+      explains the ratios.
+    </p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Family</th>
+            <th scope="col" class="num">Ratio</th>
+            <th scope="col" class="num">Tokens in 1,000 words</th>
+            <th scope="col" class="num">Words in 1,000 tokens</th>
+            <th scope="col" class="num">Converted from a length</th>
+            <th scope="col" class="num">Counted from text</th>
+          </tr>
+        </thead>
+        <tbody>
+          {families.map((f) => (
+            <tr>
+              <td><a href={`/token-counter/${f.slug}`}>{f.brand}</a></td>
+              <td class="num">×{f.drift.toFixed(2)}</td>
+              <td class="num">≈ {fmt(round3(1000 * f.ratio))}</td>
+              <td class="num">≈ {fmt(round3(1000 / f.ratio))}</td>
+              <td class="num"><span class="badge badge--estimated">estimated</span></td>
+              <td class="num"><span class={`badge badge--${f.counting}`}>{f.counting}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <h2 class="sub">Prose, code and JSON count differently</h2>
+    <p>
+      These are the samples behind the converter, counted with OpenAI's
+      tokenizer. A word here is anything between two spaces. Code and JSON pack
+      a lot of punctuation between spaces, so their ratio is high and a word
+      count says little about them. Each row is one short sample, so paste your
+      own text when the number matters.
+    </p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Text</th>
+            <th scope="col">Sample</th>
+            <th scope="col" class="num">Words</th>
+            <th scope="col" class="num">Tokens</th>
+            <th scope="col" class="num">Tokens / word</th>
+          </tr>
+        </thead>
+        <tbody>
+          {kinds.map((k) => (
+            <tr>
+              <td>{k.kind}</td>
+              <td><code class="sample">{k.text}</code></td>
+              <td class="num">{k.words}</td>
+              <td class="num">{k.tokens} <span class="badge badge--exact">exact</span></td>
+              <td class="num">{k.ratio.toFixed(2)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <h2 class="sub">Diacritics add tokens</h2>
+    <p>
+      The same Romanian sentence, with and without its accents. The words are
+      the same, but the accented version takes {extra}% more tokens on OpenAI's
+      tokenizer.
+    </p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Version</th>
+            <th scope="col">Sentence</th>
+            <th scope="col" class="num">Words</th>
+            <th scope="col" class="num">Tokens</th>
+          </tr>
+        </thead>
+        <tbody>
+          {diacritics.map((d) => (
+            <tr>
+              <td>{d.kind}</td>
+              <td><code class="sample">{d.text}</code></td>
+              <td class="num">{d.words}</td>
+              <td class="num">{d.tokens} <span class="badge badge--exact">exact</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <p class="after-table">
+      <a href="/">See what your text costs on every provider →</a><br />
+      <a href="/what-is-a-token">What is a token? →</a>
+    </p>
+  </section>
+</Base>
+
+<style>
+  .page {
+    padding-top: 3rem;
+  }
+  .lede {
+    font-size: 1.05rem;
+    color: var(--ink-soft);
+    max-width: 62ch;
+    margin: 0.9rem 0 2rem;
+  }
+  .sub {
+    margin: 3rem 0 0.75rem;
+  }
+  .tables {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2.5rem;
+  }
+  .note {
+    font-size: 0.85rem;
+    color: var(--ink-faint);
+    margin-top: 1rem;
+  }
+  .sample {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+    display: block;
+    min-width: 16rem;
+    max-width: 30rem;
+    color: var(--ink-soft);
+  }
+  .num .badge {
+    margin-left: 0.3rem;
+  }
+  th.num,
+  td.num {
+    padding-left: 0.75rem;
+  }
+  .after-table {
+    margin-top: 2.5rem;
+    font-size: 0.9rem;
+  }
+  @media (max-width: 720px) {
+    .tables {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<style is:global>
+  .tw {
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    background: var(--paper-raised);
+    padding: 1.25rem;
+  }
+  .tw__row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: 1rem;
+  }
+  .tw__field {
+    display: block;
+    min-width: 0;
+  }
+  .tw__field > span {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin-bottom: 0.3rem;
+  }
+  .tw :is(select, input, textarea) {
+    width: 100%;
+    font-size: 1rem;
+    padding: 0.5rem 0.6rem;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius);
+  }
+  .tw textarea {
+    font-size: 1rem;
+    resize: vertical;
+  }
+  .tw__out {
+    font-size: 1.1rem;
+    margin: 1.25rem 0 0.25rem;
+  }
+  .tw__out strong {
+    font-size: 2rem;
+  }
+  .tw__out .badge {
+    vertical-align: middle;
+  }
+  .tw__why {
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+  }
+  .tw__count {
+    margin: 0.75rem 0 0;
+  }
+  .tw__count button {
+    margin-left: 0.6rem;
+    font: inherit;
+    font-size: 0.85rem;
+    color: var(--accent);
+    background: none;
+    border: 0;
+    padding: 0;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+</style>
