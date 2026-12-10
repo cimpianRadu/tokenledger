@@ -1,0 +1,294 @@
+---
+import Base from '../layouts/Base.astro';
+import history from '../data/history.json';
+import { models, displayName, formatPrice, seoTitle, seoDescription, sourceUrl } from '../lib/models';
+import type { Model } from '../lib/models';
+
+/**
+ * Every figure on this page is a row of `src/data/history.json`, which the
+ * price sync writes once per calendar month. LiteLLM publishes current prices
+ * only, so the series starts with the first snapshot and nothing before it is
+ * shown or implied.
+ *
+ * Snapshots are keyed by slug, and a slug is not a permanent identity: when a
+ * second provider starts serving the same model name, the newcomer takes a
+ * prefixed slug, but before that day the plain slug may have belonged to
+ * either of them. So a model whose name is shared reads a snapshot only if
+ * every current slug with that name is present in it. Otherwise that cell is
+ * unknown, not compared.
+ */
+type Row = [number, number | null, number];
+interface Snapshot {
+  month: string;
+  date: string;
+  models: number;
+  prices: Record<string, Row>;
+}
+
+const snaps = (history.snapshots as Snapshot[]).slice().sort((a, b) => a.date.localeCompare(b.date));
+const first = snaps[0];
+const last = snaps[snaps.length - 1];
+
+const fmt = (n: number) => n.toLocaleString('en-US');
+const dateLabel = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+const shortDate = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+const slugsByName = new Map<string, string[]>();
+for (const m of models) slugsByName.set(m.name, [...(slugsByName.get(m.name) ?? []), m.slug]);
+
+function readable(m: Model, s: Snapshot): Row | null {
+  const siblings = slugsByName.get(m.name) ?? [m.slug];
+  if (!siblings.every((slug) => slug in s.prices)) return null;
+  return s.prices[m.slug] ?? null;
+}
+
+const series = models.map((m) => ({ model: m, points: snaps.map((s) => readable(m, s)) }));
+
+const pct = (from: number, to: number) => (from === 0 ? null : Math.round((to / from - 1) * 100));
+
+const changed = series
+  .map(({ model, points }) => {
+    const seen = points.filter((p): p is Row => p !== null);
+    if (seen.length < 2) return null;
+    const moved = seen.some((p, i) => i > 0 && (p[0] !== seen[i - 1][0] || p[2] !== seen[i - 1][2]));
+    if (!moved) return null;
+    const a = seen[0];
+    const b = seen[seen.length - 1];
+    const dIn = pct(a[0], b[0]);
+    const dOut = pct(a[2], b[2]);
+    const net = b[0] + b[2] - (a[0] + a[2]);
+    const down = b[0] <= a[0] && b[2] <= a[2] && net < 0;
+    const up = b[0] >= a[0] && b[2] >= a[2] && net > 0;
+    return {
+      model,
+      points,
+      dIn,
+      dOut,
+      direction: down ? 'cheaper' : up ? 'dearer' : net === 0 ? 'back' : 'mixed',
+    };
+  })
+  .filter((r): r is NonNullable<typeof r> => r !== null)
+  .sort(
+    (x, y) =>
+      (x.dOut ?? 0) - (y.dOut ?? 0) ||
+      (x.dIn ?? 0) - (y.dIn ?? 0) ||
+      x.model.name.localeCompare(y.model.name)
+  );
+
+const cheaper = changed.filter((r) => r.direction === 'cheaper');
+const dearer = changed.filter((r) => r.direction === 'dearer');
+const other = changed.length - cheaper.length - dearer.length;
+
+// Like for like: models priced in every snapshot, so a median moves only when
+// prices move, not when the catalogue gains or loses cheap models.
+const steady = series.filter(({ points }) => points.every((p) => p !== null));
+const median = (xs: number[]) => {
+  const s = xs.slice().sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
+const medians = snaps.map((s, i) => ({
+  snap: s,
+  input: median(steady.map(({ points }) => points[i]![0])),
+  output: median(steady.map(({ points }) => points[i]![2])),
+}));
+const steadyMoved = steady.filter(({ points }) =>
+  points.some((p, i) => i > 0 && (p![0] !== points[i - 1]![0] || p![2] !== points[i - 1]![2]))
+).length;
+
+const churn = snaps.map((s, i) => {
+  if (i === 0) return { snap: s, added: null, removed: null };
+  const prev = new Set(Object.keys(snaps[i - 1].prices));
+  const now = new Set(Object.keys(s.prices));
+  return {
+    snap: s,
+    added: [...now].filter((k) => !prev.has(k)).length,
+    removed: [...prev].filter((k) => !now.has(k)).length,
+  };
+});
+
+// Price of one token, written out so "cost per token" has a literal answer.
+const perToken = (perMillion: number) => {
+  const v = perMillion / 1_000_000;
+  return `$${v.toFixed(12).replace(/0+$/, '')}`;
+};
+
+const lastMedian = medians[medians.length - 1];
+const firstMedian = medians[0];
+const cell = (p: Row | null, k: 0 | 2) => (p ? formatPrice(p[k]) : '—');
+
+const description = `${changed.length} of ${models.length} LLM API models changed price between ${dateLabel(first.date)} and ${dateLabel(last.date)}: ${cheaper.length} got cheaper, ${dearer.length} got dearer. Input and output cost per token at every snapshot.`;
+---
+
+<Base
+  title={seoTitle('LLM cost per token over time', `${snaps.length} snapshots since ${shortDate(first.date)}`)}
+  description={seoDescription(description)}
+  breadcrumbs={[['Pricing history', '/pricing-history']]}
+>
+  <section class="wrap page">
+    <span class="eyebrow">Price history · {snaps.length} snapshots · {dateLabel(first.date)} – {dateLabel(last.date)}</span>
+    <h1>LLM cost per token over time</h1>
+    <p class="lede">
+      Between {dateLabel(first.date)} and {dateLabel(last.date)}, {changed.length} of
+      the {models.length} models listed here changed their list price.
+      {cheaper.length} got cheaper, {dearer.length} got dearer{other > 0 ? `, and ${other} moved one rate down and the other up, or went back to where they started` : ''}.
+      The median model priced at every snapshot charges {formatPrice(lastMedian.input)} per
+      million input tokens and {formatPrice(lastMedian.output)} per million output tokens,
+      against {formatPrice(firstMedian.input)} and {formatPrice(firstMedian.output)} on
+      {dateLabel(first.date)}.
+    </p>
+
+    <h2 class="sub">What a token costs, snapshot by snapshot</h2>
+    <p>
+      The {steady.length} models priced at all {snaps.length} snapshots, so the
+      median moves only when prices move, not when the catalogue gains or loses
+      models. {steadyMoved} of them changed price in that time.
+    </p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Snapshot</th>
+            <th scope="col" class="num">Median input / 1M</th>
+            <th scope="col" class="num">Median output / 1M</th>
+            <th scope="col" class="num">One input token</th>
+            <th scope="col" class="num">One output token</th>
+          </tr>
+        </thead>
+        <tbody>
+          {medians.map((m) => (
+            <tr>
+              <td class="mono">{m.snap.date}</td>
+              <td class="num">{formatPrice(m.input)}</td>
+              <td class="num">{formatPrice(m.output)}</td>
+              <td class="num mono">{perToken(m.input)}</td>
+              <td class="num mono">{perToken(m.output)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <h2 class="sub">Every price change</h2>
+    <p>
+      List prices in USD per million tokens, at each snapshot
+      ({snaps.map((s) => s.date).join(', ')}). A dash means the model was not
+      listed then. Biggest cuts to the output rate first. The change column
+      compares the first and last price seen.
+    </p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Model</th>
+            <th scope="col">Provider</th>
+            <th scope="col" class="num">Input, {snaps.map((s) => shortDate(s.date)).join(' → ')}</th>
+            <th scope="col" class="num">Output, {snaps.map((s) => shortDate(s.date)).join(' → ')}</th>
+            <th scope="col" class="num">Input change</th>
+            <th scope="col" class="num">Output change</th>
+          </tr>
+        </thead>
+        <tbody>
+          {changed.map((r) => (
+            <tr>
+              <td><a href={`/models/${r.model.slug}`}>{displayName(r.model)}</a></td>
+              <td><a href={`/pricing/${r.model.providerSlug}`}>{r.model.providerName}</a></td>
+              <td class="num mono nowrap">{r.points.map((p) => cell(p, 0)).join(' → ')}</td>
+              <td class="num mono nowrap">{r.points.map((p) => cell(p, 2)).join(' → ')}</td>
+              <td class:list={['num', 'mono', { down: (r.dIn ?? 0) < 0, up: (r.dIn ?? 0) > 0 }]}>
+                {r.dIn === null ? '—' : `${r.dIn > 0 ? '+' : ''}${r.dIn}%`}
+              </td>
+              <td class:list={['num', 'mono', { down: (r.dOut ?? 0) < 0, up: (r.dOut ?? 0) > 0 }]}>
+                {r.dOut === null ? '—' : `${r.dOut > 0 ? '+' : ''}${r.dOut}%`}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <h2 class="sub">Models added and removed</h2>
+    <p>
+      The catalogue changes faster than the prices. A model that is renamed or
+      gets a new ID counts as one removed and one added.
+    </p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Snapshot</th>
+            <th scope="col" class="num">Models listed</th>
+            <th scope="col" class="num">Added</th>
+            <th scope="col" class="num">Removed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {churn.map((c) => (
+            <tr>
+              <td class="mono">{c.snap.date}</td>
+              <td class="num">{fmt(c.snap.models)}</td>
+              <td class="num">{c.added === null ? '—' : fmt(c.added)}</td>
+              <td class="num">{c.removed === null ? '—' : fmt(c.removed)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <h2 class="sub">Where these numbers come from</h2>
+    <p>
+      Each snapshot is the full price list from the <a href={sourceUrl} rel="nofollow noopener">pricing source</a>
+      on the day of the sync, kept once per month. The source publishes current
+      prices only, so this record starts on {dateLabel(first.date)} and cannot
+      be filled in further back. These are list rates: no batch discounts,
+      negotiated rates or free tiers. When two providers serve a model under the
+      same name, a snapshot is compared only if both were listed in it, because
+      before that the shared ID could have pointed at either one.
+    </p>
+
+    <p class="after-table">
+      <a href="/">See what your text costs today, on every provider →</a><br />
+      <a href="/cheapest">Cheapest LLM API right now →</a><br />
+      <a href="/models">All {models.length} models and their current prices →</a>
+    </p>
+  </section>
+</Base>
+
+<style>
+  .page {
+    padding-top: 3rem;
+  }
+  .lede {
+    font-size: 1.05rem;
+    color: var(--ink-soft);
+    max-width: 62ch;
+    margin: 0.9rem 0 2rem;
+  }
+  .sub {
+    margin: 3rem 0 0.75rem;
+  }
+  th.num,
+  td.num {
+    padding-left: 0.75rem;
+  }
+  .nowrap {
+    white-space: nowrap;
+  }
+  .down {
+    color: var(--cheap);
+  }
+  .up {
+    color: var(--dear);
+  }
+  .after-table {
+    margin-top: 2.5rem;
+    font-size: 0.9rem;
+  }
+</style>
