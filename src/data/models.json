@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-07",
+  "updatedAt": "2026-12-15",
   "source": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
   "providers": [
     {
@@ -8,7 +8,7 @@
       "name": "OpenAI",
       "brand": "OpenAI",
       "counting": "exact",
-      "modelCount": 63
+      "modelCount": 64
     },
     {
       "key": "anthropic",
@@ -1440,7 +1440,7 @@
       "cacheWrite": null,
       "cacheWrite1h": null,
       "tier": null,
-      "deprecatedOn": null,
+      "deprecatedOn": "2026-09-10",
       "contextWindow": 1000000,
       "maxOutput": 393216,
       "vision": true,
@@ -1463,7 +1463,7 @@
       "cacheWrite": null,
       "cacheWrite1h": null,
       "tier": null,
-      "deprecatedOn": null,
+      "deprecatedOn": "2026-09-10",
       "contextWindow": 1000000,
       "maxOutput": 393216,
       "vision": true,
@@ -4096,7 +4096,7 @@
       "cacheWrite": null,
       "cacheWrite1h": null,
       "tier": null,
-      "deprecatedOn": "2026-12-03",
+      "deprecatedOn": "2026-12-10",
       "contextWindow": 131072,
       "maxOutput": 65536,
       "vision": true,
@@ -6116,6 +6116,34 @@
       "id": "gpt-6.2-astra-law",
       "slug": "gpt-6-2-astra-law",
       "name": "gpt-6.2-astra-law",
+      "provider": "openai",
+      "providerName": "OpenAI",
+      "providerSlug": "openai",
+      "brand": "OpenAI",
+      "tokenizer": "o200k_base",
+      "counting": "exact",
+      "input": 8,
+      "output": 40,
+      "cachedInput": 0.4,
+      "cacheWrite": 10,
+      "cacheWrite1h": null,
+      "tier": {
+        "threshold": 272000,
+        "input": 16,
+        "output": 60,
+        "cachedInput": 0.8
+      },
+      "deprecatedOn": null,
+      "contextWindow": 922000,
+      "maxOutput": 128000,
+      "vision": true,
+      "functionCalling": true,
+      "reasoning": true
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "slug": "gpt-6-3-astra",
+      "name": "gpt-6.3-astra",
       "provider": "openai",
       "providerName": "OpenAI",
       "providerSlug": "openai",
